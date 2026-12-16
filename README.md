@@ -24,7 +24,6 @@ and beneficiaries through a donation management platform.
 - `frontend/` — Web application and user interface.
 
 ## Getting Started
-
 ### Database Setup
 
 This project uses PostgreSQL as its relational database.
@@ -95,6 +94,32 @@ Run the development server:
 ```bash
 python manage.py runserver
 ```
+
+### Database Migrations
+
+After configuring the PostgreSQL connection, apply
+the database migrations:
+
+⁠ bash
+python manage.py migrate
+ ⁠
+
+### Accounts Module
+
+The accounts module manages user information and
+role-specific profiles.
+
+It includes three models:
+
+•⁠  ⁠*User:* Custom user model that extends Django's
+  AbstractUser and uses email for authentication.
+•⁠  ⁠*Beneficiary:* Stores beneficiary-specific information,
+  verification status and receiving statistics.
+•⁠  ⁠*Donor:* Stores donor-specific information, privacy
+  preferences and donation statistics.
+
+Both Beneficiary and Donor have a one-to-one
+relationship with the User model.
 
 ### Frontend Setup
 
