@@ -196,3 +196,57 @@ npm run dev
 ## Project Status
 
 Under development.
+
+### Django Admin
+
+The ForGood backend provides an administrative interface
+through Django Admin.
+
+Administrators can manage the following models:
+
+#### Accounts
+
+•⁠  ⁠Users
+•⁠  ⁠Beneficiaries
+•⁠  ⁠Donors
+
+#### Donations
+
+•⁠  ⁠Wishlists
+•⁠  ⁠Wishlist Items
+•⁠  ⁠Donations
+•⁠  ⁠Comments
+
+The administrative interface includes search functionality,
+filters and customized list displays.
+
+#### Creating a Superuser
+
+Navigate to the backend directory and activate the virtual
+environment.
+
+Run the following command:
+
+⁠ bash
+python manage.py createsuperuser
+ ⁠
+
+Provide the required information and select ⁠ admin ⁠ as
+the user role.
+
+#### Accessing the Admin Panel
+
+Start the development server:
+
+⁠ bash
+python manage.py runserver
+ ⁠
+
+Open the following URL:
+
+http://127.0.0.1:8000/admin/
+
+Log in using the superuser email and password.
+
+Each developer should create their own local superuser.
+Credentials must never be committed to version control.
