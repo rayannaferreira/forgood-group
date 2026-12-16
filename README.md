@@ -121,6 +121,58 @@ It includes three models:
 Both Beneficiary and Donor have a one-to-one
 relationship with the User model.
 
+### Donations Module
+
+The donations module manages beneficiary wishlists,
+requested items, donations, delivery tracking and
+communication between donors and beneficiaries.
+
+The module includes four models:
+
+•⁠  ⁠*Wishlist:* Represents a collection of items requested
+  by a beneficiary.
+
+•⁠  ⁠*WishlistItem:* Represents an individual requested item,
+  including its description, estimated value, product link,
+  image and availability status.
+
+•⁠  ⁠*Donation:* Represents a donation made by a donor,
+  including its value, delivery information and
+  confirmation of receipt.
+
+•⁠  ⁠*Comment:* Represents messages and thank-you notes
+  associated with a donation.
+
+#### Wishlist Status
+
+•⁠  ⁠Active
+•⁠  ⁠Completed
+•⁠  ⁠Inactive
+
+#### Wishlist Item Status
+
+•⁠  ⁠Available
+•⁠  ⁠Reserved
+•⁠  ⁠Donated
+•⁠  ⁠Delivered
+
+#### Donation Status
+
+•⁠  ⁠Pending
+•⁠  ⁠Purchased
+•⁠  ⁠Shipped
+•⁠  ⁠Delivered
+•⁠  ⁠Cancelled
+
+#### Database Relationships
+
+•⁠  ⁠A beneficiary can create multiple wishlists.
+•⁠  ⁠A wishlist can contain multiple items.
+•⁠  ⁠A donor can make multiple donations.
+•⁠  ⁠Each donation is associated with a wishlist item.
+•⁠  ⁠A donation can have multiple comments.
+•⁠  ⁠Each comment is associated with a user.
+
 ### Frontend Setup
 
 Navigate to the frontend directory:
