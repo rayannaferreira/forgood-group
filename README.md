@@ -7,9 +7,10 @@ and beneficiaries through a donation management platform.
 
 ### Backend
 
-- Python
-- Django
-- Django REST Framework
+•⁠  ⁠Python
+•⁠  ⁠Django
+•⁠  ⁠Django REST Framework
+•⁠  ⁠PostgreSQL
 
 ### Frontend
 
@@ -23,6 +24,42 @@ and beneficiaries through a donation management platform.
 - `frontend/` — Web application and user interface.
 
 ## Getting Started
+
+### Database Setup
+
+This project uses PostgreSQL as its relational database.
+
+Create a local PostgreSQL user and database:
+
+```sql
+CREATE ROLE forgood_user WITH LOGIN;
+```
+
+Set the user password using psql:
+
+```text
+\password forgood_user
+```
+
+Create the database:
+
+```sql
+CREATE DATABASE forgood_group OWNER forgood_user;
+```
+
+Configure the following environment variables in the
+backend `.env` file:
+
+```dotenv
+DB_NAME=forgood_group
+DB_USER=forgood_user
+DB_PASSWORD=your_password
+DB_HOST=localhost
+DB_PORT=5432
+```
+
+Keep your database credentials private and never commit
+the `.env` file to version control.
 
 ### Backend Setup
 
