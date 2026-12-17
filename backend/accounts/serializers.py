@@ -1,0 +1,75 @@
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
+from django.db.models import Q
+from rest_framework import serializers
+
+from .models import Donor, User
+
+
+class DonorRegisterSerializer(serializers.ModelSerializer):
+    # The project also uses the email address as the inherited username.
+    email = serializers.EmailField(max_length=User._meta.get_field("username").max_length)
+    password = serializers.CharField(
+        write_only=True, trim_whitespace=False, style={"input_type": "password"}
+    )
+
+    class Meta:
+        model = User
+        fields = ("first_name", "last_name", "email", "password", "phone", "address")
+        extra_kwargs = {
+            "first_name": {"required": True, "allow_blank": False},
+            "last_name": {"required": True, "allow_blank": False},
+        }
+
+    def validate_email(self, value):
+        email = value.lower()
+        username = User.normalize_username(email)
+        if len(username) > User._meta.get_field("username").max_length:
+            raise serializers.ValidationError("This email address is too long.")
+        if self._email_taken(email):
+            raise serializers.ValidationError("This email address is unavailable.")
+        return email
+
+    @staticmethod
+    def _email_taken(email):
+        return User.objects.filter(
+            Q(email__iexact=email) | Q(username=User.normalize_username(email))
+        ).exists()
+
+    def validate(self, attrs):
+        candidate = User(
+            username=attrs["email"],
+            email=attrs["email"],
+            first_name=attrs["first_name"],
+            last_name=attrs["last_name"],
+        )
+        try:
+            validate_password(attrs["password"], user=candidate)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"password": exc.messages}) from exc
+        return attrs
+
+    def create(self, validated_data):
+        email = validated_data["email"]
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    username=email,
+                    role=User.Role.DONOR,
+                    is_verified=False,
+                    **validated_data,
+                )
+                Donor.objects.create(user=user)
+        except IntegrityError as exc:
+            # A concurrent request may have registered the email after validation.
+            if self._email_taken(email):
+                raise serializers.ValidationError(
+                    {"email": ["This email address is unavailable."]}
+                ) from exc
+            raise
+        return user
+
+
+class RegistrationMessageSerializer(serializers.Serializer):
+    message = serializers.CharField()
