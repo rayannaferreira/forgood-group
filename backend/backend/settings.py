@@ -27,6 +27,7 @@ from .api_settings import (
     CORS_URLS_REGEX,
     REST_FRAMEWORK,
     SIMPLE_JWT,
+    SPECTACULAR_SETTINGS,
 )
 
 
@@ -54,11 +55,12 @@ INSTALLED_APPS = [
     # Third-party apps
     "rest_framework",
     "corsheaders",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     # Local apps
     "accounts.apps.AccountsConfig",
     "donations.apps.DonationsConfig",
 ]
-
 # Custom user model
 AUTH_USER_MODEL = "accounts.User"
 
