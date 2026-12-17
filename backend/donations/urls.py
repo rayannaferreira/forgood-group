@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import donation_views, views
+from . import comment_views, donation_views, history_views, views
 
 urlpatterns = [
     path(
@@ -53,4 +53,36 @@ urlpatterns = [
         donation_views.ReceiptPictureView.as_view(),
         name="donation-receipt-picture",
     ),
+    path(
+        "create-comment/",
+        comment_views.CreateCommentView.as_view(),
+        name="create-comment",
+    ),
+    path("comments/", comment_views.CommentListView.as_view(), name="comment-list"),
+    path(
+        "comments/<int:pk>/",
+        comment_views.CommentDetailView.as_view(),
+        name="comment-detail",
+    ),
+    path(
+        "donations/<int:donation_id>/thank-you/",
+        comment_views.DonationThankYouView.as_view(),
+        name="donation-thank-you",
+    ),
+    path(
+        "donation-history/",
+        history_views.DonationHistoryView.as_view(),
+        name="donation-history",
+    ),
+    path(
+        "receiving-history/",
+        history_views.ReceivingHistoryView.as_view(),
+        name="receiving-history",
+    ),
+    path(
+        "beneficiaries/<int:beneficiary_id>/history/",
+        history_views.RecipientHistoryView.as_view(),
+        name="recipient-history",
+    ),
+    path("ranking/", history_views.DonorRankingView.as_view(), name="donor-ranking"),
 ]

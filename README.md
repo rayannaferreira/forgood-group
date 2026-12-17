@@ -2,12 +2,12 @@
 
 ForGood connects beneficiaries who need specific items with donors who want to help. A beneficiary can have several wishlists. Each donation links a donor to one item, and each comment belongs to a donation.
 
-**Current scope** — The API supports donor and beneficiary registration, email login, JWT renewal, email verification and authenticated profile viewing and editing. Django Admin exposes all seven models. Approved beneficiaries can create wishlists and manage items. The public catalog shows active lists and their items. Donors reserve items and report shipments. Beneficiaries confirm receipt and can attach a photo or a thank-you note. The React frontend is ready for integration.
+**Current scope** — The API supports donor and beneficiary registration, email login, JWT renewal, email verification and authenticated profile viewing and editing. Django Admin exposes all seven models. Approved beneficiaries can create wishlists and manage items. The public catalog shows active lists and their items. Donors reserve items and report shipments. Beneficiaries confirm receipt and can attach a photo or a thank-you note. Participants can exchange private comments and review their histories. Visitors can browse public beneficiary histories and the donor ranking. The React frontend is ready for integration.
 
-[Local setup](#local-setup) · [Run the project](#run-the-project) · [API reference](#api-reference) · [My profile](#my-profile) · [Wishlists and items](#wishlists-and-items) · [Donations and delivery](#donations-and-delivery) · [Data model](#data-model) · [Troubleshooting](#troubleshooting)
+[Local setup](#local-setup) · [Run the project](#run-the-project) · [API reference](#api-reference) · [My profile](#my-profile) · [Wishlists and items](#wishlists-and-items) · [Donations and delivery](#donations-and-delivery) · [Comments](#comments-and-thank-you-notes) · [Histories and ranking](#histories-and-ranking) · [Data model](#data-model) · [Troubleshooting](#troubleshooting)
 
 <details>
-<summary>Implementation milestones · Commits 01–14</summary>
+<summary>Implementation milestones · Commits 01–15</summary>
 
 | Commit | Delivered functionality |
 | --- | --- |
@@ -25,6 +25,7 @@ ForGood connects beneficiaries who need specific items with donors who want to h
 | 12 | View and edit the signed-in user’s profile with JWT authentication |
 | 13 | Wishlist creation and browsing, item management and optional product photos |
 | 14 | Donation creation, item reservation, shipment tracking and receipt confirmation |
+| 15 | Comments, editable thank-you notes, private histories, public beneficiary history and donor ranking |
 
 </details>
 
@@ -35,7 +36,7 @@ ForGood connects beneficiaries who need specific items with donors who want to h
 | [backend/](backend/) | Django project, `manage.py`, Python dependencies and environment template |
 | [backend/backend/](backend/backend/) | Project settings, API settings, CORS, authentication and root URLs |
 | [backend/accounts/](backend/accounts/) | Registration, authentication, email verification and profile management |
-| [backend/donations/](backend/donations/) | Wishlist, item and donation APIs, tracking, receipts, models, migrations and admin configuration |
+| [backend/donations/](backend/donations/) | Wishlist, item and donation APIs, tracking, receipts, conversations, histories, ranking and admin configuration |
 | [frontend/](frontend/) | React application using JavaScript, Vite and npm |
 
 The backend uses Django REST Framework, PostgreSQL, Simple JWT, django-cors-headers and drf-spectacular. Pillow supports image fields. Install the versions recorded in [requirements.txt](backend/requirements.txt) and [package-lock.json](frontend/package-lock.json).
@@ -660,6 +661,94 @@ For direct handoffs, the beneficiary can confirm a pending or purchased donation
 | 404 | Missing item, missing photo, unknown donation or donation outside the account |
 | 409 | Item already reserved, incompatible state change or repeated confirmation |
 
+### Comments and thank-you notes
+
+Use the access token of either participant. All paths in the next two tables start with `/api/donations/`. Use the donation ID returned by `create-donation/`, the numeric comment ID from `comment.id` and the beneficiary profile ID from `beneficiary.id`. These IDs identify different records.
+
+| Method | Relative path | Purpose | Success |
+| --- | --- | --- | --- |
+| POST | `create-comment/` | Send a private message as a participant | 201 |
+| GET | `comments/?donation=26` | Read a conversation, oldest first | 200 |
+| GET | `comments/{id}/` | Read one comment | 200 |
+| PATCH | `comments/{id}/` | Edit the text of your own ordinary comment | 200 |
+| DELETE | `comments/{id}/` | Delete your own ordinary comment | 204 |
+| PATCH | `donations/{donation_id}/thank-you/` | Add or revise a beneficiary's thank-you | 200 |
+
+#### Exchange messages
+
+`POST /api/donations/create-comment/`
+
+```json
+{
+  "donation": 26,
+  "comment_type": "donor_comment",
+  "text": "The backpack is on its way."
+}
+```
+
+The response contains `message` and `comment`. Only the assigned donor can use `donor_comment`. The beneficiary can reply using `beneficiary_comment`. The JWT supplies the author. Text must contain 1 to 1,000 characters after trimming. To edit, send only the new text to `PATCH /api/donations/comments/{id}/`.
+
+```json
+{"text": "The package shipped today."}
+```
+
+Omitting the `donation` filter lists comments across your own donations. An unrelated account sees an empty array for that conversation. A direct request for an unrelated record returns **404**. The other participant can read the comment, but trying to edit or delete it returns **403**.
+
+#### Save a thank-you
+
+`PATCH /api/donations/donations/26/thank-you/`
+
+```json
+{"thank_you_comment": "Thank you! The backpack fits all my books."}
+```
+
+Only the beneficiary can use this operation. It creates or updates the same note before or after delivery without changing shipment status, confirmation time, totals or ranking. A note submitted while confirming receipt updates that same record. To replace the private photo, send the text and `received_picture` as multipart form data under the same upload limits as confirmation. Omitting the file preserves the current photo.
+
+The response contains `detail` and `donation`. Legacy clients may create the first thank-you through `create-comment/` with `comment_type` set to `thank_you`. A second creation or an attempt to edit or remove a thank-you through the ordinary comment endpoints returns **409**. Use the dedicated PATCH route to revise it.
+
+### Histories and ranking
+
+| Method | Relative path | Access | Response |
+| --- | --- | --- | --- |
+| GET | `donation-history/` | Donor JWT | Own donations, newest first, with item details and comments |
+| GET | `receiving-history/` | Beneficiary JWT | `summary` and `donations` for the signed-in beneficiary |
+| GET | `beneficiaries/{beneficiary_id}/history/` | Public | Approved beneficiary's visible lists and delivered items |
+| GET | `ranking/` | Public | Ordered list of participating donors |
+
+#### Private history
+
+Both histories include cancelled and ongoing donations. Each record includes the nested item, participant IDs, tracking fields and private conversation. Use the JWT alone. Older clients can pass their own `donor_id` or `beneficiary_id` on the corresponding route. A different profile ID returns **403**.
+
+For example, three donations with one confirmed delivery worth 39.90, one open reservation and one cancellation produce this receiving summary.
+
+```json
+{
+  "total_donations": 3,
+  "delivered_donations": 1,
+  "in_progress_donations": 1,
+  "cancelled_donations": 1,
+  "total_received_value": "39.90"
+}
+```
+
+Only confirmed deliveries contribute to `total_received_value`. Counts under `in_progress_donations` cover pending, purchased and shipped donations.
+
+#### Public beneficiary history
+
+Open `GET /api/donations/beneficiaries/7/history/` with the actual beneficiary profile ID. The response includes `beneficiary`, `impact`, `active_wishlists`, `completed_wishlists` and `previous_donations`. The last array contains only confirmed deliveries for visible lists. Public impact totals use those same records. Inactive lists are omitted. Unapproved or inactive accounts return **404**.
+
+Public pages can include names, public biographies, product details, estimates and delivered values. They exclude contact fields, identity documents, tracking data, private photos, messages and thank-you notes. A donor who hides public donation activity appears as `Anonymous donor` on the beneficiary page.
+
+#### Donor ranking
+
+The ranking is calculated on each request from non-cancelled donations. Each qualifying donation earns **10 points** plus **25 extra points** when delivered. One pending and one delivered donation earn 45 points. Ties are ordered by delivered count, then total qualifying count, then donor profile ID. The API uses the computed score even if the stored profile score is stale.
+
+- `participate_ranking=false` removes the donor from the ranking. Inactive accounts and donors with no qualifying donations are also excluded.
+- `show_donations_publicly=false` keeps an eligible donor's position, counts and points while hiding their name, profile ID, photo and total value in the ranking.
+- `total_value` in the ranking includes all qualifying donations. The received value in the beneficiary summary counts only delivered donations.
+
+For local demonstrations, adjust both flags under [Django Admin → Donors](http://127.0.0.1:8000/admin/accounts/donor/). The ranking preference and public identity preference operate independently.
+
 ## Data model
 
 Django Admin supports search, filters and record management across the seven project models. The diagram shows database relationships. A wishlist item can have multiple donation records in its history.
@@ -704,6 +793,9 @@ erDiagram
 14. Try shipping without a tracking number and expect **400**. Submit a valid shipment. As the beneficiary, check the tracking number and confirm receipt once. A repeat confirmation should return **409**.
 15. Confirm that both participants see the delivered donation. Check the profile totals and verify that a list with outstanding items remains active.
 16. On a separate item, cancel a pending reservation. Confirm the item is available again and the cancelled donation cannot be confirmed.
+17. Post a donor comment. Sign in as the recipient and reply. Check that the recipient cannot edit the donor's comment and that an unrelated account cannot read the conversation.
+18. Revise a thank-you twice. Verify that the same note ID remains and the donation status is unchanged. Check both participant histories.
+19. Open a public beneficiary page without a token and verify that it contains no private messages or tracking fields. Compare the donor ranking with both privacy flags in Django Admin.
 
 To validate the OpenAPI schema and optionally export a copy for frontend development, run these commands from `backend/` with the virtual environment active.
 
@@ -720,6 +812,9 @@ python manage.py spectacular --validate --file ../forgood-openapi.yaml
 | No verification email arrives | Check the delivery mode, Django terminal and cooldown. Confirm that the account is active and unverified. For SMTP, check credentials and the sender address. |
 | PostgreSQL refuses the connection | Check the server, host, port, database name and role. Use `python manage.py dbshell` followed by `\conninfo` to inspect a working connection. |
 | A database table is missing | Check `python manage.py showmigrations` and run `python manage.py migrate` against the intended local database. |
+| A history request returns 403 | Verify the role with GET /api/accounts/me/ and remove any profile ID query parameter. |
+| A public profile returns 404 | Use the beneficiary profile ID and check approval and account activity. |
+| A donor is absent from the ranking | Check participation, account activity and the existence of a non-cancelled donation. |
 | A donation detail returns 404 | Use the donation ID and either participant's access token. Check the repeated donations path. |
 | A receipt photo returns 401 | Fetch the private URL with the access token. A direct image tag cannot add the bearer header. |
 | A wishlist write returns 403 | Confirm the signed-in role, profile approval and list ownership. Switch tokens in Swagger after changing accounts. |
