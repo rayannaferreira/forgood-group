@@ -4,12 +4,14 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from rest_framework import serializers
 
-from .models import Donor, User
+from .models import Beneficiary, Donor, User
 
 
-class DonorRegisterSerializer(serializers.ModelSerializer):
+class BaseRegistrationSerializer(serializers.ModelSerializer):
     # The project also uses the email address as the inherited username.
-    email = serializers.EmailField(max_length=User._meta.get_field("username").max_length)
+    email = serializers.EmailField(
+        max_length=User._meta.get_field("username").max_length
+    )
     password = serializers.CharField(
         write_only=True, trim_whitespace=False, style={"input_type": "password"}
     )
@@ -50,17 +52,17 @@ class DonorRegisterSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"password": exc.messages}) from exc
         return attrs
 
-    def create(self, validated_data):
+    def _create_account(self, validated_data, *, role, profile_model, **profile_data):
         email = validated_data["email"]
         try:
             with transaction.atomic():
                 user = User.objects.create_user(
                     username=email,
-                    role=User.Role.DONOR,
+                    role=role,
                     is_verified=False,
                     **validated_data,
                 )
-                Donor.objects.create(user=user)
+                profile_model.objects.create(user=user, **profile_data)
         except IntegrityError as exc:
             # A concurrent request may have registered the email after validation.
             if self._email_taken(email):
@@ -69,6 +71,34 @@ class DonorRegisterSerializer(serializers.ModelSerializer):
                 ) from exc
             raise
         return user
+
+
+class DonorRegisterSerializer(BaseRegistrationSerializer):
+    def create(self, validated_data):
+        return self._create_account(
+            validated_data, role=User.Role.DONOR, profile_model=Donor
+        )
+
+
+class BeneficiaryRegisterSerializer(BaseRegistrationSerializer):
+    driver_license = serializers.CharField(
+        write_only=True,
+        max_length=Beneficiary._meta.get_field("driver_license").max_length,
+        help_text="Driver's license number. Use fictional values during development.",
+    )
+
+    class Meta(BaseRegistrationSerializer.Meta):
+        fields = BaseRegistrationSerializer.Meta.fields + ("driver_license",)
+
+    def create(self, validated_data):
+        driver_license = validated_data.pop("driver_license")
+        return self._create_account(
+            validated_data,
+            role=User.Role.BENEFICIARY,
+            profile_model=Beneficiary,
+            driver_license=driver_license,
+            verified_status=Beneficiary.VerifiedStatus.PENDING,
+        )
 
 
 class RegistrationMessageSerializer(serializers.Serializer):
