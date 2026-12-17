@@ -2,12 +2,12 @@
 
 ForGood connects beneficiaries who need specific items with donors who want to help. A beneficiary can have several wishlists. Each donation links a donor to one item, and each comment belongs to a donation.
 
-**Current scope** — The API supports donor and beneficiary registration, email login, JWT renewal, email verification and authenticated profile viewing and editing. Django Admin exposes all seven models. Approved beneficiaries can create wishlists and manage items. The public catalog shows active lists and their items. Donations and comments are managed in Django Admin. The React frontend is ready for integration.
+**Current scope** — The API supports donor and beneficiary registration, email login, JWT renewal, email verification and authenticated profile viewing and editing. Django Admin exposes all seven models. Approved beneficiaries can create wishlists and manage items. The public catalog shows active lists and their items. Donors reserve items and report shipments. Beneficiaries confirm receipt and can attach a photo or a thank-you note. The React frontend is ready for integration.
 
-[Local setup](#local-setup) · [Run the project](#run-the-project) · [API reference](#api-reference) · [My profile](#my-profile) · [Wishlists and items](#wishlists-and-items) · [Data model](#data-model) · [Troubleshooting](#troubleshooting)
+[Local setup](#local-setup) · [Run the project](#run-the-project) · [API reference](#api-reference) · [My profile](#my-profile) · [Wishlists and items](#wishlists-and-items) · [Donations and delivery](#donations-and-delivery) · [Data model](#data-model) · [Troubleshooting](#troubleshooting)
 
 <details>
-<summary>Implementation milestones · Commits 01–13</summary>
+<summary>Implementation milestones · Commits 01–14</summary>
 
 | Commit | Delivered functionality |
 | --- | --- |
@@ -24,6 +24,7 @@ ForGood connects beneficiaries who need specific items with donors who want to h
 | 11 | Single-use email verification codes with expiry, resend limits and SMTP support |
 | 12 | View and edit the signed-in user’s profile with JWT authentication |
 | 13 | Wishlist creation and browsing, item management and optional product photos |
+| 14 | Donation creation, item reservation, shipment tracking and receipt confirmation |
 
 </details>
 
@@ -34,7 +35,7 @@ ForGood connects beneficiaries who need specific items with donors who want to h
 | [backend/](backend/) | Django project, `manage.py`, Python dependencies and environment template |
 | [backend/backend/](backend/backend/) | Project settings, API settings, CORS, authentication and root URLs |
 | [backend/accounts/](backend/accounts/) | Registration, authentication, email verification and profile management |
-| [backend/donations/](backend/donations/) | Wishlist and item API, donation and comment models, migrations and admin configuration |
+| [backend/donations/](backend/donations/) | Wishlist, item and donation APIs, tracking, receipts, models, migrations and admin configuration |
 | [frontend/](frontend/) | React application using JavaScript, Vite and npm |
 
 The backend uses Django REST Framework, PostgreSQL, Simple JWT, django-cors-headers and drf-spectacular. Pillow supports image fields. Install the versions recorded in [requirements.txt](backend/requirements.txt) and [package-lock.json](frontend/package-lock.json).
@@ -565,6 +566,100 @@ The backend normalizes uploads to JPEG with a maximum side of 1,600 pixels. The 
 | 404 | The requested list or item is missing or outside the visible catalog |
 | 409 | The list is inactive or completed, or the item is unavailable or has donation history, including a cancelled donation |
 
+### Donations and delivery
+
+Use an access token on every request in this section. In Swagger UI, open **Donations**. The API records donations and tracking information supplied by the participants. The donor buys and ships the item outside ForGood. There is no payment processing or live carrier connection.
+
+| Method | Path | Who can use it | Success |
+| --- | --- | --- | --- |
+| POST | `/api/donations/create-donation/` | Donor | 201 |
+| PUT | `/api/donations/update-tracking/` | Donor who reserved the item | 200 |
+| GET | `/api/donations/donations/` | Signed-in account, own donations only | 200 |
+| GET | `/api/donations/donations/{donation_id}/` | Either participant | 200 |
+| PATCH | `/api/donations/donations/{donation_id}/confirm-receipt/` | Beneficiary who owns the wishlist | 200 |
+| GET | `/api/donations/donations/{donation_id}/receipt-picture/` | Either participant, if a photo exists | 200 |
+
+The repeated `donations/donations/` path preserves the existing client URLs. The collection returns an array, newest first. The detail endpoint returns one object. Only participants can see tracking information and receipt photos.
+
+#### Reserve an item as a donor
+
+Select an `available` item from an active wishlist belonging to an approved beneficiary with an active account. Send the **item ID** returned by the catalog, for example `81`. The API obtains the donor from the JWT and copies the estimate at reservation time. The client cannot override the donor, amount or initial status.
+
+`POST /api/donations/create-donation/`
+
+```json
+{"wishlist_item": 81}
+```
+
+The server locks the item and creates the donation in one PostgreSQL transaction. On **201**, read `donation.id` from the response. In the abbreviated response below, `81` identifies the item and `26` identifies the donation.
+
+```json
+{
+  "message": "Donation created successfully.",
+  "donation": {
+    "id": 26,
+    "wishlist_item": 81,
+    "status": "pending",
+    "donation_value": "39.90"
+  }
+}
+```
+
+Use `26` for tracking and receipt confirmation. A second reservation for the same item returns **409**. Refresh the catalog if another donor reserved it first.
+
+#### Record purchase, shipping or cancellation
+
+`PUT /api/donations/update-tracking/` accepts the donation ID and one or more changes. These are successive examples for an optional purchase update and a shipment.
+
+```json
+{"donation_id": 26, "status": "purchased"}
+```
+
+```json
+{
+  "donation_id": 26,
+  "status": "shipped",
+  "tracking_number": "DEMO-1001",
+  "tracking_status": "In transit"
+}
+```
+
+A donor can move from `pending` straight to `shipped`. Shipping requires a tracking number in the request or already saved on the donation. The two tracking strings accept up to 100 characters each. For later updates, send the donation ID with just `tracking_status` or a corrected number. Render the canonical `status` for workflow decisions. The free-text tracking description is informational.
+
+| Action | Donation status | Item status |
+| --- | --- | --- |
+| Reserve | `pending` | `reserved` |
+| Report purchase | `purchased` | `donated` |
+| Report shipment | `shipped` | `donated` |
+| Cancel before shipment | `cancelled` | `available` |
+| Confirm actual receipt | `delivered` | `delivered` |
+
+To cancel a pending or purchased donation, send `{"donation_id": 26, "status": "cancelled"}` instead of the shipment update. The cancelled record remains in the participant list. Another donor can reserve the item again on an eligible list. Existing donation history still prevents the owner from editing or deleting that item. Shipped donations cannot be cancelled through this API.
+
+#### Confirm receipt as the beneficiary
+
+Use the beneficiary's token. Find the donation through `GET /api/donations/donations/` and confirm only after receiving the item.
+
+`PATCH /api/donations/donations/26/confirm-receipt/`
+
+```json
+{"thank_you_comment": "Thank you for the backpack!"}
+```
+
+The note is optional and accepts up to 1,000 characters. Send `{}` for confirmation alone. For a photo, use `multipart/form-data` with `received_picture` and an optional `thank_you_comment`. Upload JPEG, PNG or WebP up to 5 MiB and 16 megapixels. Avoid addresses, shipping labels and personal documents.
+
+For direct handoffs, the beneficiary can confirm a pending or purchased donation without tracking. A successful confirmation records `delivered_at`, updates the item, recalculates both profiles' counts and values from delivered donations and completes the wishlist when all its items are delivered. Cancelled and delivered donations are final. Use these API operations for state changes so the related records stay consistent.
+
+**Frontend integration** — Creation and tracking return `message` and `donation`. Receipt confirmation returns `detail` and `donation` with a nested `wishlist_item` object. The other endpoints use the numeric item ID. Use the returned `received_picture` URL with the JWT authorization header to fetch the image as a blob. Keep `media/received_items/` private in deployment. The local server exposes only product images as static media.
+
+| Status | Meaning |
+| --- | --- |
+| 400 | Missing tracking number for shipment, invalid input or donor attempting to set `delivered` |
+| 401 | Missing, invalid or expired access token |
+| 403 | Wrong role for the requested operation |
+| 404 | Missing item, missing photo, unknown donation or donation outside the account |
+| 409 | Item already reserved, incompatible state change or repeated confirmation |
+
 ## Data model
 
 Django Admin supports search, filters and record management across the seven project models. The diagram shows database relationships. A wishlist item can have multiple donation records in its history.
@@ -605,6 +700,10 @@ erDiagram
 10. Try to create a wishlist with a pending beneficiary and expect **403**. Approve the fictional beneficiary in Django Admin. Create a list and save its returned ID.
 11. Add an item using that list ID. Read the list and confirm the item appears. PATCH the price using the item ID. Read it again to confirm the update.
 12. Try editing an item using a donor token or another beneficiary's token. Expect **403** on a visible list. Restore the owner's token and DELETE a disposable item. Expect **204** and then **404** on the removed item.
+13. As the donor, reserve an available item. Save the donation ID. Repeat the reservation and expect **409**. Verify that the catalog item is reserved.
+14. Try shipping without a tracking number and expect **400**. Submit a valid shipment. As the beneficiary, check the tracking number and confirm receipt once. A repeat confirmation should return **409**.
+15. Confirm that both participants see the delivered donation. Check the profile totals and verify that a list with outstanding items remains active.
+16. On a separate item, cancel a pending reservation. Confirm the item is available again and the cancelled donation cannot be confirmed.
 
 To validate the OpenAPI schema and optionally export a copy for frontend development, run these commands from `backend/` with the virtual environment active.
 
@@ -621,6 +720,8 @@ python manage.py spectacular --validate --file ../forgood-openapi.yaml
 | No verification email arrives | Check the delivery mode, Django terminal and cooldown. Confirm that the account is active and unverified. For SMTP, check credentials and the sender address. |
 | PostgreSQL refuses the connection | Check the server, host, port, database name and role. Use `python manage.py dbshell` followed by `\conninfo` to inspect a working connection. |
 | A database table is missing | Check `python manage.py showmigrations` and run `python manage.py migrate` against the intended local database. |
+| A donation detail returns 404 | Use the donation ID and either participant's access token. Check the repeated donations path. |
+| A receipt photo returns 401 | Fetch the private URL with the access token. A direct image tag cannot add the bearer header. |
 | A wishlist write returns 403 | Confirm the signed-in role, profile approval and list ownership. Switch tokens in Swagger after changing accounts. |
 | A product photo does not load locally | Check the media settings, local DEBUG flag, file location and returned URL. |
 | A profile request returns 401 | In Swagger, use **Authorize** with the raw access token. Renew an expired token, log out of the Swagger authorization dialog and authorize again. |

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import donation_views, views
 
 urlpatterns = [
     path(
@@ -26,5 +26,31 @@ urlpatterns = [
         "wishlist-items/<int:pk>/",
         views.WishlistItemDetailView.as_view(),
         name="wishlistitem-detail",
+    ),
+    path(
+        "create-donation/",
+        donation_views.CreateDonationView.as_view(),
+        name="create-donation",
+    ),
+    path(
+        "update-tracking/",
+        donation_views.UpdateTrackingView.as_view(),
+        name="update-tracking",
+    ),
+    path("donations/", donation_views.DonationListView.as_view(), name="donation-list"),
+    path(
+        "donations/<int:donation_id>/",
+        donation_views.DonationDetailView.as_view(),
+        name="donation-detail",
+    ),
+    path(
+        "donations/<int:donation_id>/confirm-receipt/",
+        donation_views.ConfirmReceiptView.as_view(),
+        name="confirm-receipt",
+    ),
+    path(
+        "donations/<int:donation_id>/receipt-picture/",
+        donation_views.ReceiptPictureView.as_view(),
+        name="donation-receipt-picture",
     ),
 ]

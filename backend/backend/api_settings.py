@@ -33,6 +33,8 @@ CORS_ALLOW_CREDENTIALS = False
 SPECTACULAR_SETTINGS = {
     "TITLE": "ForGood API",
     "ENUM_NAME_OVERRIDES": {
+        "DonationStatus": "donations.models.Donation.Status",
+        "TrackingUpdateStatus": ["pending", "purchased", "shipped", "cancelled"],
         "WishlistStatus": "donations.models.Wishlist.Status",
         "WishlistItemStatus": "donations.models.WishlistItem.Status",
     },
