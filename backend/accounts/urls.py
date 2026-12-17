@@ -1,5 +1,10 @@
 from django.urls import path
 
+from .verification_views import (
+    SendVerificationCodeView,
+    VerifyCodeView,
+    VerifyEmailView,
+)
 from .views import (
     AccountTokenRefreshView,
     login_user,
@@ -12,4 +17,11 @@ urlpatterns = [
     path("register/beneficiary/", register_beneficiary, name="register-beneficiary"),
     path("login/", login_user, name="login"),
     path("token/refresh/", AccountTokenRefreshView.as_view(), name="token_refresh"),
+    path(
+        "send-verification-code/",
+        SendVerificationCodeView.as_view(),
+        name="send-verification-code",
+    ),
+    path("verify-code/", VerifyCodeView.as_view(), name="verify-code"),
+    path("verify-email/", VerifyEmailView.as_view(), name="verify-email"),
 ]

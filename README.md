@@ -2,12 +2,12 @@
 
 ForGood connects beneficiaries who need specific items with donors who want to help. A beneficiary can have several wishlists. Each donation links a donor to one item, and each comment belongs to a donation.
 
-**Current scope** — The API supports donor and beneficiary registration, email login and JWT renewal. Django Admin exposes all seven models. Wishlist management, donations and comments are available through the admin panel only. The React frontend is ready for integration.
+**Current scope** — The API supports donor and beneficiary registration, email login, JWT renewal and email verification. Django Admin exposes all seven models. Wishlist management, donations and comments are available through the admin panel only. The React frontend is ready for integration.
 
 [Local setup](#local-setup) · [Run the project](#run-the-project) · [API reference](#api-reference) · [Data model](#data-model) · [Troubleshooting](#troubleshooting)
 
 <details>
-<summary>Implementation milestones · Commits 01–10</summary>
+<summary>Implementation milestones · Commits 01–11</summary>
 
 | Commit | Delivered functionality |
 | --- | --- |
@@ -21,6 +21,7 @@ ForGood connects beneficiaries who need specific items with donors who want to h
 | 08 | Donor registration |
 | 09 | Beneficiary registration and shared registration validation |
 | 10 | Email login, profile identifiers and access token renewal |
+| 11 | Single-use email verification codes with expiry, resend limits and SMTP support |
 
 </details>
 
@@ -86,7 +87,7 @@ python -c 'import secrets; print("SECRET_KEY=" + secrets.token_urlsafe(50))'
 python -c 'import secrets; print("JWT_SIGNING_KEY=" + secrets.token_urlsafe(48))'
 ```
 
-Your local file should contain all seven entries. Replace the three placeholders with your own values.
+Your local file should contain the following entries. Replace the three placeholders with your own values.
 
 ```dotenv
 SECRET_KEY=<generated-django-key>
@@ -96,9 +97,25 @@ DB_USER=forgood_user
 DB_PASSWORD=<local-postgresql-password>
 DB_HOST=localhost
 DB_PORT=5432
+EMAIL_MODE=console
 ```
 
 Keep the real values in `backend/.env`. The shared `.env.example` should contain blank entries for secrets. Changing the JWT signing key invalidates tokens issued with the old key.
+
+#### Choose how to deliver verification emails
+
+For local development with `DEBUG=True`, use `EMAIL_MODE=console`. The Django server terminal displays the message. Nothing is sent to a real inbox. Avoid sharing the terminal output. With `DEBUG=False`, the console backend is disabled.
+
+For live delivery, use a provider that supports authenticated SMTP with STARTTLS. Update the email entries in `backend/.env` and restart Django. Replace the sample host and sender with provider-approved values. Never put real credentials in `.env.example`.
+
+```dotenv
+EMAIL_MODE=smtp
+EMAIL_HOST=smtp.example.com
+EMAIL_PORT=587
+EMAIL_HOST_USER=<smtp-username>
+EMAIL_HOST_PASSWORD=<smtp-secret>
+DEFAULT_FROM_EMAIL=ForGood <noreply@example.com>
+```
 
 ### 4. Apply migrations and create an administrator
 
@@ -110,7 +127,7 @@ python manage.py migrate
 python manage.py showmigrations accounts donations
 ```
 
-Look for `[X]` beside `accounts.0001_initial`, `donations.0001_initial` and `donations.0002_donation_received_picture`.
+Look for `[X]` beside `accounts.0001_initial`, `accounts.0002_email_verification`, `donations.0001_initial` and `donations.0002_donation_received_picture`.
 
 To use Django Admin, create a local superuser. This step is optional for API development.
 
@@ -159,7 +176,7 @@ Use **Ctrl+C** in each terminal to stop the servers. Run `deactivate` in the bac
 
 ## API reference
 
-The local API base URL is `http://127.0.0.1:8000/api/`. Send JSON with `Content-Type: application/json`. The paths below include the `/api/` prefix and the trailing slash. All four operations accept requests without an Authorization header.
+The local API base URL is `http://127.0.0.1:8000/api/`. Send JSON with `Content-Type: application/json`. The paths below include the `/api/` prefix and the trailing slash. All seven operations accept requests without an Authorization header.
 
 | Method | Path | Success | Purpose |
 | --- | --- | --- | --- |
@@ -167,6 +184,9 @@ The local API base URL is `http://127.0.0.1:8000/api/`. Send JSON with `Content-
 | POST | `/api/accounts/register/beneficiary/` | 201 | Create a user and pending beneficiary profile |
 | POST | `/api/accounts/login/` | 200 | Return a token pair and account details |
 | POST | `/api/accounts/token/refresh/` | 200 | Issue a new access token |
+| POST | `/api/accounts/send-verification-code/` | 200 | Request a six-digit email code |
+| POST | `/api/accounts/verify-code/` | 200 | Confirm the email address |
+| POST | `/api/accounts/verify-email/` | 200 | Compatibility alias for email confirmation |
 
 **First request** — Open [Swagger UI](http://127.0.0.1:8000/api/docs/), expand **Accounts → Register a donor**, select **Try it out**, and click **Execute**. After a 201 response, open **Authentication → Log in with email and password** and use the same credentials. Copy the `refresh` value from the actual server response into **Refresh an access token**.
 
@@ -226,7 +246,7 @@ Use only fictional data for local development. Both registration endpoints requi
 {"message": "Beneficiary account created successfully."}
 ```
 
-Each endpoint assigns the role and saves the user and linked profile in one transaction. New users have `is_verified=false`. A beneficiary profile starts with `verified_status="pending"`. Registration returns a message only. Email verification and document approval have no public API endpoints yet.
+Each endpoint assigns the role and saves the user and linked profile in one transaction. New users have `is_verified=false`. A beneficiary profile starts with `verified_status="pending"`. Registration returns a message only. Request an email verification code separately. Document approval is handled outside this registration flow.
 
 A **400 Bad Request** groups validation errors by field. For example, repeating a registration with the same email returns the following response.
 
@@ -296,6 +316,59 @@ Send the raw refresh token from the login response. Omit the `Bearer` prefix in 
 
 If an access token expires, refresh it and retry the original protected request at most once. Exclude login and refresh from that retry logic. A **400** on renewal indicates a missing or malformed input field. A **401** indicates an invalid token or an unavailable account. Clear the local session and prompt for login again after a 401 on renewal.
 
+### Email verification
+
+Registration and verification are separate actions. Request a code after registration or when a signed-in user with `is_verified=false` asks to verify their address. These requests do not require a JWT.
+
+#### Request a code
+
+`POST /api/accounts/send-verification-code/`
+
+```json
+{"email": "emma.wilson@example.com"}
+```
+
+**200 OK** — A valid request receives the same response for unknown, inactive, already verified and eligible addresses. This acknowledgement does not guarantee delivery.
+
+```json
+{"message": "If this account is eligible, a verification code will be sent."}
+```
+
+Only active, unverified accounts receive a code. In local console mode, look in the terminal running Django. With SMTP enabled, check the registered inbox. Wait at least 60 seconds before requesting another code. A successful reissue invalidates the previous code.
+
+#### Confirm the code
+
+`POST /api/accounts/verify-code/`
+
+Replace the sample digits with the latest code. Send exactly six digits as a string to preserve leading zeros.
+
+```json
+{
+  "email": "emma.wilson@example.com",
+  "verification_code": "012345"
+}
+```
+
+**200 OK**
+
+```json
+{"message": "Account verified successfully."}
+```
+
+Confirmation sets `User.is_verified` to `true` and clears the verification state. The next login reflects the updated flag. Existing frontend state must be updated separately. Beneficiary approval is independent and can remain `pending`.
+
+| Case | Behavior |
+| --- | --- |
+| Code lifetime | 10 minutes from issue. The code can be used once. |
+| Five incorrect six-digit attempts | The code becomes unusable. Request another after the original 10-minute window ends. |
+| Invalid, expired or reused code | HTTP 400 with `{"error":"Invalid or expired verification code."}` |
+| Malformed input | HTTP 400 with messages grouped by field |
+| Request rate exceeded | HTTP 429. Respect `Retry-After` when present. |
+
+The original `POST /api/accounts/verify-email/` route remains available for existing clients. It uses the same payload and limits, and returns `{"message":"Email verified successfully."}` on success. Use only one confirmation route per code.
+
+The API stores a keyed digest for each new code. Sending and confirmation also have separate DRF cache limits of 10 and 30 requests per minute per client IP. The two confirmation routes share the same attempt counter. For a deployment with multiple processes, use a shared cache and configure proxy handling. Mail delivery runs synchronously after the database transaction. Monitor SMTP errors and avoid logging messages, tokens and codes.
+
 ## Data model
 
 Django Admin supports search, filters and record management across the seven project models. The diagram shows database relationships. A wishlist item can have multiple donation records in its history.
@@ -329,6 +402,8 @@ erDiagram
 3. Open Django Admin and verify that each user has the correct linked profile. Confirm the beneficiary is pending.
 4. Log in with each account and compare `role`, `donor_id` and `beneficiary_id`. Try an incorrect password and expect **400**.
 5. Refresh a valid token pair. Sending the access token in the `refresh` field should return **401**.
+6. Request a verification code for the beneficiary. In console mode, copy the digits from the Django terminal. Submit them once, then repeat the same request to confirm a 400 response.
+7. Sign in again. Check that `user.is_verified` is true and verify in Django Admin that the beneficiary approval status has not changed.
 
 To validate the OpenAPI schema and optionally export a copy for frontend development, run these commands from `backend/` with the virtual environment active.
 
@@ -341,7 +416,8 @@ python manage.py spectacular --validate --file ../forgood-openapi.yaml
 
 | Symptom | What to check |
 | --- | --- |
-| Django reports a missing environment variable | Confirm that `backend/.env` has all seven entries and both keys are filled in. |
+| Django reports a missing environment variable | Confirm that `backend/.env` has the required entries and both keys are filled in. |
+| No verification email arrives | Check the delivery mode, Django terminal and cooldown. Confirm that the account is active and unverified. For SMTP, check credentials and the sender address. |
 | PostgreSQL refuses the connection | Check the server, host, port, database name and role. Use `python manage.py dbshell` followed by `\conninfo` to inspect a working connection. |
 | A database table is missing | Check `python manage.py showmigrations` and run `python manage.py migrate` against the intended local database. |
 | Swagger returns 404 | Check the trailing slash and local `DEBUG` setting. The documentation routes are development-only. |

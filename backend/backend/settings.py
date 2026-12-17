@@ -159,3 +159,36 @@ MAILERS = {
         "BACKEND": "django.core.mail.backends.console.EmailBackend",
     },
 }
+
+
+# Email verification. Keep console delivery confined to local development.
+from django.core.exceptions import ImproperlyConfigured
+
+EMAIL_MODE = os.getenv("EMAIL_MODE", "console" if DEBUG else "smtp").lower()
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL") or "ForGood <noreply@example.com>"
+
+if EMAIL_MODE == "console" and DEBUG:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+elif EMAIL_MODE == "smtp":
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_HOST = os.getenv("EMAIL_HOST", "")
+    EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+    EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+    EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+    EMAIL_USE_TLS = True
+    EMAIL_TIMEOUT = 10
+    if not all(
+        (
+            EMAIL_HOST,
+            EMAIL_HOST_USER,
+            EMAIL_HOST_PASSWORD,
+            os.getenv("DEFAULT_FROM_EMAIL"),
+        )
+    ):
+        raise ImproperlyConfigured(
+            "Set SMTP credentials and DEFAULT_FROM_EMAIL in the environment."
+        )
+else:
+    raise ImproperlyConfigured(
+        "Use EMAIL_MODE=smtp or enable console delivery only with DEBUG=True."
+    )
