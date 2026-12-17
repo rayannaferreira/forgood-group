@@ -32,6 +32,10 @@ CORS_ALLOW_CREDENTIALS = False
 # Local OpenAPI documentation. The URL patterns are gated by DEBUG.
 SPECTACULAR_SETTINGS = {
     "TITLE": "ForGood API",
+    "ENUM_NAME_OVERRIDES": {
+        "WishlistStatus": "donations.models.Wishlist.Status",
+        "WishlistItemStatus": "donations.models.WishlistItem.Status",
+    },
     "DESCRIPTION": (
         "ForGood connects donors and beneficiaries through wishlists "
         "and donations. This reference lists the API operations registered "

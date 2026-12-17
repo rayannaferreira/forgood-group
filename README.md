@@ -2,12 +2,12 @@
 
 ForGood connects beneficiaries who need specific items with donors who want to help. A beneficiary can have several wishlists. Each donation links a donor to one item, and each comment belongs to a donation.
 
-**Current scope** — The API supports donor and beneficiary registration, email login, JWT renewal, email verification and authenticated profile viewing and editing. Django Admin exposes all seven models. Wishlist management, donations and comments are available through the admin panel only. The React frontend is ready for integration.
+**Current scope** — The API supports donor and beneficiary registration, email login, JWT renewal, email verification and authenticated profile viewing and editing. Django Admin exposes all seven models. Approved beneficiaries can create wishlists and manage items. The public catalog shows active lists and their items. Donations and comments are managed in Django Admin. The React frontend is ready for integration.
 
-[Local setup](#local-setup) · [Run the project](#run-the-project) · [API reference](#api-reference) · [My profile](#my-profile) · [Data model](#data-model) · [Troubleshooting](#troubleshooting)
+[Local setup](#local-setup) · [Run the project](#run-the-project) · [API reference](#api-reference) · [My profile](#my-profile) · [Wishlists and items](#wishlists-and-items) · [Data model](#data-model) · [Troubleshooting](#troubleshooting)
 
 <details>
-<summary>Implementation milestones · Commits 01–12</summary>
+<summary>Implementation milestones · Commits 01–13</summary>
 
 | Commit | Delivered functionality |
 | --- | --- |
@@ -23,6 +23,7 @@ ForGood connects beneficiaries who need specific items with donors who want to h
 | 10 | Email login, profile identifiers and access token renewal |
 | 11 | Single-use email verification codes with expiry, resend limits and SMTP support |
 | 12 | View and edit the signed-in user’s profile with JWT authentication |
+| 13 | Wishlist creation and browsing, item management and optional product photos |
 
 </details>
 
@@ -33,7 +34,7 @@ ForGood connects beneficiaries who need specific items with donors who want to h
 | [backend/](backend/) | Django project, `manage.py`, Python dependencies and environment template |
 | [backend/backend/](backend/backend/) | Project settings, API settings, CORS, authentication and root URLs |
 | [backend/accounts/](backend/accounts/) | Registration, authentication, email verification and profile management |
-| [backend/donations/](backend/donations/) | Wishlists, items, donations, comments, migrations and admin configuration |
+| [backend/donations/](backend/donations/) | Wishlist and item API, donation and comment models, migrations and admin configuration |
 | [frontend/](frontend/) | React application using JavaScript, Vite and npm |
 
 The backend uses Django REST Framework, PostgreSQL, Simple JWT, django-cors-headers and drf-spectacular. Pillow supports image fields. Install the versions recorded in [requirements.txt](backend/requirements.txt) and [package-lock.json](frontend/package-lock.json).
@@ -177,7 +178,11 @@ Use **Ctrl+C** in each terminal to stop the servers. Run `deactivate` in the bac
 
 ## API reference
 
-The local API base URL is `http://127.0.0.1:8000/api/`. Send JSON with `Content-Type: application/json`. The paths below include the `/api/` prefix and the trailing slash. The seven POST operations are public. The two profile operations require a JWT access token.
+The local API base URL is `http://127.0.0.1:8000/api/`. Send JSON with `Content-Type: application/json`. The paths below include the `/api/` prefix and the trailing slash. The table below covers accounts. See [Wishlists and items](#wishlists-and-items) for the catalog endpoints and image uploads.
+
+### Account endpoints
+
+The seven account POST operations are public. The two profile operations require a JWT access token.
 
 | Method | Path | Success | Purpose |
 | --- | --- | --- | --- |
@@ -442,6 +447,124 @@ The API ignores extra fields such as `role`, `email`, `password`, `is_verified` 
 | 401 | The access token is missing, invalid or expired. |
 | 403 | The submitted `user_id` differs from the signed-in user's ID. No changes were saved. |
 
+### Wishlists and items
+
+The base path for the following operations is `/api/donations/`. In Swagger UI, open **Wishlists** and **Wishlist items**. Use **Authorize** as described in [My profile](#my-profile) before writing data.
+
+| Method | Relative path | Success | Purpose |
+| --- | --- | --- | --- |
+| POST | `create-wishlist/` | 201 | Create an active wishlist for the signed-in beneficiary |
+| GET | `wishlists/` | 200 | Browse visible wishlists, including their items |
+| GET | `wishlists/{id}/` | 200 | Get one wishlist and its items |
+| POST | `create-wishlist-item/` | 201 | Add an available item to an active wishlist |
+| GET | `wishlist-items/` | 200 | Browse visible items, optionally filtered by wishlist |
+| GET | `wishlist-items/{id}/` | 200 | Get one item |
+| PATCH | `wishlist-items/{id}/` | 200 | Edit selected fields |
+| PUT | `wishlist-items/{id}/` | 200 | Supply all four editable text and price fields |
+| DELETE | `wishlist-items/{id}/` | 204 | Remove an available item with no donation history |
+
+#### Visibility and ownership
+
+Visitors and donors can browse active wishlists belonging to approved beneficiaries with active accounts. The responses include the beneficiary's public name, biography, story, profile photo reference, approval status and impact totals. The API excludes the driver's license, email, address and phone number. Keep personal contact information out of public text and product pictures.
+
+Beneficiaries can also see their own inactive and completed lists. Use `GET /api/donations/wishlists/?mine=true` with a beneficiary access token to display only that user's lists. Filter by category with `?category=education` or combine both filters with `?mine=true&category=education`. Collection responses are JSON arrays.
+
+All writes require a JWT and an approved beneficiary profile. For local development, sign in to [Django Admin](http://127.0.0.1:8000/admin/accounts/beneficiary/), open a fictional beneficiary and set **Verified status** to **Approved**. The email flag `User.is_verified` is independent of `Beneficiary.verified_status`. Email verification alone does not approve a beneficiary.
+
+#### Create a wishlist
+
+`POST /api/donations/create-wishlist/`
+
+```json
+{
+  "title": "Back to school",
+  "description": "Supplies for the new school year.",
+  "category": "education"
+}
+```
+
+Use a nonblank title of at most 150 characters and a nonblank description. Choose one category from `education`, `food`, `health`, `clothing`, `home`, `baby`, `pets`, `work` or `other`. The server sets the owner and status. Add items after saving the list.
+
+**201 Created** — IDs and timestamps in the examples are illustrative.
+
+```json
+{
+  "message": "Wishlist created successfully.",
+  "wishlist": {
+    "id": 42,
+    "beneficiary": 7,
+    "title": "Back to school",
+    "description": "Supplies for the new school year.",
+    "category": "education",
+    "status": "active",
+    "created_at": "2026-12-17T14:00:00Z"
+  }
+}
+```
+
+#### Add an item
+
+`POST /api/donations/create-wishlist-item/`
+
+Use the previous response's `wishlist.id` in the `wishlist` field. The beneficiary ID identifies a person and cannot substitute for the list ID.
+
+```json
+{
+  "wishlist": 42,
+  "name": "School backpack",
+  "reason": "Carry books and notebooks to school.",
+  "amazon_link": "https://example.com/products/backpack",
+  "estimated_value": "39.90"
+}
+```
+
+The name is limited to 150 characters. Provide a nonblank reason, an HTTP or HTTPS product URL of up to 500 characters and a positive estimate from `0.01` to `99999999.99` with up to two decimal places. The URL field keeps its original name and accepts other stores.
+
+**201 Created**
+
+```json
+{
+  "message": "Wishlist item created successfully.",
+  "item": {
+    "id": 81,
+    "wishlist": 42,
+    "name": "School backpack",
+    "reason": "Carry books and notebooks to school.",
+    "amazon_link": "https://example.com/products/backpack",
+    "picture": null,
+    "estimated_value": "39.90",
+    "status": "available",
+    "created_at": "2026-12-17T14:01:00Z"
+  }
+}
+```
+
+#### Read and edit items
+
+For the sample above, `GET /api/donations/wishlists/42/` returns the wishlist directly, with a nested public `beneficiary` object and an `items` array. Each nested item includes its own `id`. Use `GET /api/donations/wishlist-items/?wishlist=42` for the flat item array with the parent ID on each item.
+
+Use the item's ID for updates and deletion. For example, send this body to `PATCH /api/donations/wishlist-items/81/`.
+
+```json
+{"estimated_value": "34.50"}
+```
+
+PATCH preserves omitted fields. PUT requires `name`, `reason`, `amazon_link` and `estimated_value`. Both return the updated item directly. Omit `wishlist` and `status` on edits. The API prevents moving items and changing donation state through this endpoint. A successful DELETE has an empty response body.
+
+#### Optional product picture
+
+For uploads, switch to `multipart/form-data` and attach a file under `picture`. Use JPEG, PNG or WebP up to 5 MiB and 16 megapixels. When sending a browser `FormData` object, let the browser supply the multipart boundary. For JSON requests, omit `picture`. To replace just a photo, PATCH with only the file.
+
+The backend normalizes uploads to JPEG with a maximum side of 1,600 pixels. The local configuration uses `MEDIA_ROOT = BASE_DIR / "media"` and `MEDIA_URL = "/media/"`. With `DEBUG=True` Django serves product images under `/media/wishlist_items/`. Anyone with a direct image URL can retrieve it, even if the list later becomes inactive. Only use public product photos. Configure separate media serving before deployment. Keep `backend/media/` out of Git.
+
+| Status | What to check |
+| --- | --- |
+| 400 | Invalid fields, category, URL, price, image or attempted reassignment |
+| 401 | Missing or invalid access token on a protected request |
+| 403 | Donor, pending or rejected beneficiary, or an attempt to change someone else's visible list |
+| 404 | The requested list or item is missing or outside the visible catalog |
+| 409 | The list is inactive or completed, or the item is unavailable or has donation history, including a cancelled donation |
+
 ## Data model
 
 Django Admin supports search, filters and record management across the seven project models. The diagram shows database relationships. A wishlist item can have multiple donation records in its history.
@@ -479,6 +602,9 @@ erDiagram
 7. Open **Profile** in Swagger UI. Before authorizing, call GET and expect **401**. Authorize with the beneficiary's access token, call GET again and check that `is_verified` is true. Confirm that the beneficiary approval status in Django Admin is unchanged.
 8. Update only the phone number with PUT. Repeat GET and confirm that the phone changed and the address stayed the same.
 9. Submit an empty object and expect **400**. Send a different account's `user_id` with an edit and expect **403**. Check both accounts with their own access tokens to confirm that the rejected request changed neither profile.
+10. Try to create a wishlist with a pending beneficiary and expect **403**. Approve the fictional beneficiary in Django Admin. Create a list and save its returned ID.
+11. Add an item using that list ID. Read the list and confirm the item appears. PATCH the price using the item ID. Read it again to confirm the update.
+12. Try editing an item using a donor token or another beneficiary's token. Expect **403** on a visible list. Restore the owner's token and DELETE a disposable item. Expect **204** and then **404** on the removed item.
 
 To validate the OpenAPI schema and optionally export a copy for frontend development, run these commands from `backend/` with the virtual environment active.
 
@@ -495,6 +621,8 @@ python manage.py spectacular --validate --file ../forgood-openapi.yaml
 | No verification email arrives | Check the delivery mode, Django terminal and cooldown. Confirm that the account is active and unverified. For SMTP, check credentials and the sender address. |
 | PostgreSQL refuses the connection | Check the server, host, port, database name and role. Use `python manage.py dbshell` followed by `\conninfo` to inspect a working connection. |
 | A database table is missing | Check `python manage.py showmigrations` and run `python manage.py migrate` against the intended local database. |
+| A wishlist write returns 403 | Confirm the signed-in role, profile approval and list ownership. Switch tokens in Swagger after changing accounts. |
+| A product photo does not load locally | Check the media settings, local DEBUG flag, file location and returned URL. |
 | A profile request returns 401 | In Swagger, use **Authorize** with the raw access token. Renew an expired token, log out of the Swagger authorization dialog and authorize again. |
 | Swagger returns 404 | Check the trailing slash and local `DEBUG` setting. The documentation routes are development-only. |
 | The browser displays 405 on a registration URL | The address bar sends GET. Submit POST through Swagger UI. |
