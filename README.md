@@ -2,12 +2,12 @@
 
 ForGood connects beneficiaries who need specific items with donors who want to help. A beneficiary can have several wishlists. Each donation links a donor to one item, and each comment belongs to a donation.
 
-**Current scope** — The API supports donor and beneficiary registration, email login, JWT renewal and email verification. Django Admin exposes all seven models. Wishlist management, donations and comments are available through the admin panel only. The React frontend is ready for integration.
+**Current scope** — The API supports donor and beneficiary registration, email login, JWT renewal, email verification and authenticated profile viewing and editing. Django Admin exposes all seven models. Wishlist management, donations and comments are available through the admin panel only. The React frontend is ready for integration.
 
-[Local setup](#local-setup) · [Run the project](#run-the-project) · [API reference](#api-reference) · [Data model](#data-model) · [Troubleshooting](#troubleshooting)
+[Local setup](#local-setup) · [Run the project](#run-the-project) · [API reference](#api-reference) · [My profile](#my-profile) · [Data model](#data-model) · [Troubleshooting](#troubleshooting)
 
 <details>
-<summary>Implementation milestones · Commits 01–11</summary>
+<summary>Implementation milestones · Commits 01–12</summary>
 
 | Commit | Delivered functionality |
 | --- | --- |
@@ -22,6 +22,7 @@ ForGood connects beneficiaries who need specific items with donors who want to h
 | 09 | Beneficiary registration and shared registration validation |
 | 10 | Email login, profile identifiers and access token renewal |
 | 11 | Single-use email verification codes with expiry, resend limits and SMTP support |
+| 12 | View and edit the signed-in user’s profile with JWT authentication |
 
 </details>
 
@@ -31,7 +32,7 @@ ForGood connects beneficiaries who need specific items with donors who want to h
 | --- | --- |
 | [backend/](backend/) | Django project, `manage.py`, Python dependencies and environment template |
 | [backend/backend/](backend/backend/) | Project settings, API settings, CORS, authentication and root URLs |
-| [backend/accounts/](backend/accounts/) | Users, donor and beneficiary profiles, registration and authentication |
+| [backend/accounts/](backend/accounts/) | Registration, authentication, email verification and profile management |
 | [backend/donations/](backend/donations/) | Wishlists, items, donations, comments, migrations and admin configuration |
 | [frontend/](frontend/) | React application using JavaScript, Vite and npm |
 
@@ -176,7 +177,7 @@ Use **Ctrl+C** in each terminal to stop the servers. Run `deactivate` in the bac
 
 ## API reference
 
-The local API base URL is `http://127.0.0.1:8000/api/`. Send JSON with `Content-Type: application/json`. The paths below include the `/api/` prefix and the trailing slash. All seven operations accept requests without an Authorization header.
+The local API base URL is `http://127.0.0.1:8000/api/`. Send JSON with `Content-Type: application/json`. The paths below include the `/api/` prefix and the trailing slash. The seven POST operations are public. The two profile operations require a JWT access token.
 
 | Method | Path | Success | Purpose |
 | --- | --- | --- | --- |
@@ -187,6 +188,8 @@ The local API base URL is `http://127.0.0.1:8000/api/`. Send JSON with `Content-
 | POST | `/api/accounts/send-verification-code/` | 200 | Request a six-digit email code |
 | POST | `/api/accounts/verify-code/` | 200 | Confirm the email address |
 | POST | `/api/accounts/verify-email/` | 200 | Compatibility alias for email confirmation |
+| GET | `/api/accounts/me/` | 200 | Read the authenticated account (JWT) |
+| PUT | `/api/accounts/update-profile/` | 200 | Edit the authenticated account (JWT) |
 
 **First request** — Open [Swagger UI](http://127.0.0.1:8000/api/docs/), expand **Accounts → Register a donor**, select **Try it out**, and click **Execute**. After a 201 response, open **Authentication → Log in with email and password** and use the same credentials. Copy the `refresh` value from the actual server response into **Refresh an access token**.
 
@@ -355,7 +358,7 @@ Replace the sample digits with the latest code. Send exactly six digits as a str
 {"message": "Account verified successfully."}
 ```
 
-Confirmation sets `User.is_verified` to `true` and clears the verification state. The next login reflects the updated flag. Existing frontend state must be updated separately. Beneficiary approval is independent and can remain `pending`.
+Confirmation sets `User.is_verified` to `true` and clears the verification state. Call `GET /api/accounts/me/` with the current access token to refresh the frontend state without signing in again. Beneficiary approval is independent and can remain `pending`.
 
 | Case | Behavior |
 | --- | --- |
@@ -368,6 +371,76 @@ Confirmation sets `User.is_verified` to `true` and clears the verification state
 The original `POST /api/accounts/verify-email/` route remains available for existing clients. It uses the same payload and limits, and returns `{"message":"Email verified successfully."}` on success. Use only one confirmation route per code.
 
 The API stores a keyed digest for each new code. Sending and confirmation also have separate DRF cache limits of 10 and 30 requests per minute per client IP. The two confirmation routes share the same attempt counter. For a deployment with multiple processes, use a shared cache and configure proxy handling. Mail delivery runs synchronously after the database transaction. Monitor SMTP errors and avoid logging messages, tokens and codes.
+
+### My profile
+
+Both routes use the active account identified by the access token. They work for donors and beneficiaries, including accounts with pending email verification. Send this header from the frontend.
+
+```http
+Authorization: Bearer <access-token>
+```
+
+In [Swagger UI](http://127.0.0.1:8000/api/docs/), log in and copy the value of `access` from the **Server response**. Click **Authorize**, paste the raw token into **jwtAuth**, click **Authorize** and then **Close**. Swagger adds the bearer prefix. Only use a refresh token at the renewal endpoint.
+
+#### Get my profile
+
+`GET /api/accounts/me/`
+
+Send no body or ID. The server returns the same account fields as the login response's `user` object, directly at the top level. IDs below are examples.
+
+**200 OK**
+
+```json
+{
+  "user_id": 12,
+  "first_name": "Jordan",
+  "last_name": "Miller",
+  "email": "jordan.miller@example.com",
+  "phone": "+12025550147",
+  "address": "123 Example Street, Seattle, WA",
+  "role": "donor",
+  "is_verified": false,
+  "donor_id": 5,
+  "beneficiary_id": null
+}
+```
+
+#### Update my profile
+
+`PUT /api/accounts/update-profile/`
+
+Send at least one of `first_name`, `last_name`, `phone` and `address`. This PUT accepts partial updates for compatibility with the original client. Omitted fields keep their values. Each submitted field must be nonblank and follow the length limits in [Registration](#registration).
+
+```json
+{
+  "phone": "+12025550199",
+  "address": "789 Example Road, Seattle, WA"
+}
+```
+
+**200 OK**
+
+```json
+{
+  "message": "Profile updated successfully.",
+  "user": {
+    "first_name": "Jordan",
+    "last_name": "Miller",
+    "phone": "+12025550199",
+    "address": "789 Example Road, Seattle, WA"
+  }
+}
+```
+
+**Frontend integration** — Merge the four returned fields into the current user or fetch `GET /api/accounts/me/` again. Replacing the entire user with the PUT response's `user` object would discard the role, email, verification flag and profile IDs.
+
+The API ignores extra fields such as `role`, `email`, `password`, `is_verified` and profile IDs. Omit `user_id`. A matching ID is tolerated for older clients, and a different ID rejects the entire update.
+
+| Status | Meaning |
+| --- | --- |
+| 400 | No editable field was submitted, or a field failed validation. No changes were saved. |
+| 401 | The access token is missing, invalid or expired. |
+| 403 | The submitted `user_id` differs from the signed-in user's ID. No changes were saved. |
 
 ## Data model
 
@@ -403,7 +476,9 @@ erDiagram
 4. Log in with each account and compare `role`, `donor_id` and `beneficiary_id`. Try an incorrect password and expect **400**.
 5. Refresh a valid token pair. Sending the access token in the `refresh` field should return **401**.
 6. Request a verification code for the beneficiary. In console mode, copy the digits from the Django terminal. Submit them once, then repeat the same request to confirm a 400 response.
-7. Sign in again. Check that `user.is_verified` is true and verify in Django Admin that the beneficiary approval status has not changed.
+7. Open **Profile** in Swagger UI. Before authorizing, call GET and expect **401**. Authorize with the beneficiary's access token, call GET again and check that `is_verified` is true. Confirm that the beneficiary approval status in Django Admin is unchanged.
+8. Update only the phone number with PUT. Repeat GET and confirm that the phone changed and the address stayed the same.
+9. Submit an empty object and expect **400**. Send a different account's `user_id` with an edit and expect **403**. Check both accounts with their own access tokens to confirm that the rejected request changed neither profile.
 
 To validate the OpenAPI schema and optionally export a copy for frontend development, run these commands from `backend/` with the virtual environment active.
 
@@ -420,6 +495,7 @@ python manage.py spectacular --validate --file ../forgood-openapi.yaml
 | No verification email arrives | Check the delivery mode, Django terminal and cooldown. Confirm that the account is active and unverified. For SMTP, check credentials and the sender address. |
 | PostgreSQL refuses the connection | Check the server, host, port, database name and role. Use `python manage.py dbshell` followed by `\conninfo` to inspect a working connection. |
 | A database table is missing | Check `python manage.py showmigrations` and run `python manage.py migrate` against the intended local database. |
+| A profile request returns 401 | In Swagger, use **Authorize** with the raw access token. Renew an expired token, log out of the Swagger authorization dialog and authorize again. |
 | Swagger returns 404 | Check the trailing slash and local `DEBUG` setting. The documentation routes are development-only. |
 | The browser displays 405 on a registration URL | The address bar sends GET. Submit POST through Swagger UI. |
 | The browser blocks a frontend request | Check the exact Vite origin, including its port, and the `/api/` prefix. |

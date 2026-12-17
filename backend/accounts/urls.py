@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .profile_views import current_user, update_profile
 from .verification_views import (
     SendVerificationCodeView,
     VerifyCodeView,
@@ -24,4 +25,6 @@ urlpatterns = [
     ),
     path("verify-code/", VerifyCodeView.as_view(), name="verify-code"),
     path("verify-email/", VerifyEmailView.as_view(), name="verify-email"),
+    path("me/", current_user, name="current-user"),
+    path("update-profile/", update_profile, name="update-profile"),
 ]
