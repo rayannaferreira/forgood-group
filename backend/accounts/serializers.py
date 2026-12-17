@@ -3,6 +3,8 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from rest_framework import serializers
+from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 
 from .models import Beneficiary, Donor, User
 
@@ -103,3 +105,65 @@ class BeneficiaryRegisterSerializer(BaseRegistrationSerializer):
 
 class RegistrationMessageSerializer(serializers.Serializer):
     message = serializers.CharField()
+
+
+class LoginSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    password = serializers.CharField(
+        write_only=True, trim_whitespace=False, style={"input_type": "password"}
+    )
+
+    def validate_email(self, value):
+        # Both registration endpoints store lowercase email addresses.
+        return value.lower()
+
+
+class AuthenticatedUserSerializer(serializers.ModelSerializer):
+    donor_id = serializers.IntegerField(
+        source="donor_profile.pk", read_only=True, allow_null=True
+    )
+    beneficiary_id = serializers.IntegerField(
+        source="beneficiary_profile.pk", read_only=True, allow_null=True
+    )
+
+    class Meta:
+        model = User
+        fields = (
+            "user_id",
+            "first_name",
+            "last_name",
+            "email",
+            "phone",
+            "address",
+            "role",
+            "is_verified",
+            "donor_id",
+            "beneficiary_id",
+        )
+        read_only_fields = fields
+
+
+class LoginResponseSerializer(serializers.Serializer):
+    message = serializers.CharField()
+    access = serializers.CharField()
+    refresh = serializers.CharField()
+    user = AuthenticatedUserSerializer()
+
+
+class RefreshRequestSerializer(serializers.Serializer):
+    refresh = serializers.CharField(
+        write_only=True, help_text="Raw refresh token, without Bearer."
+    )
+
+
+class AccessTokenSerializer(serializers.Serializer):
+    access = serializers.CharField()
+
+
+class AccountTokenRefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except User.DoesNotExist as exc:
+            # Simple JWT 5.5.1 looks up the user when refreshing a token.
+            raise InvalidToken("Token is invalid or expired") from exc

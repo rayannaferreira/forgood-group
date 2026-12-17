@@ -1,252 +1,351 @@
 # ForGood
 
-ForGood is a web application designed to connect donors
-and beneficiaries through a donation management platform.
+ForGood connects beneficiaries who need specific items with donors who want to help. A beneficiary can have several wishlists. Each donation links a donor to one item, and each comment belongs to a donation.
 
-## Technologies
+**Current scope** — The API supports donor and beneficiary registration, email login and JWT renewal. Django Admin exposes all seven models. Wishlist management, donations and comments are available through the admin panel only. The React frontend is ready for integration.
 
-### Backend
+[Local setup](#local-setup) · [Run the project](#run-the-project) · [API reference](#api-reference) · [Data model](#data-model) · [Troubleshooting](#troubleshooting)
 
-•⁠  ⁠Python
-•⁠  ⁠Django
-•⁠  ⁠Django REST Framework
-•⁠  ⁠PostgreSQL
+<details>
+<summary>Implementation milestones · Commits 01–10</summary>
 
-### Frontend
+| Commit | Delivered functionality |
+| --- | --- |
+| 01 | Django backend and React frontend in one repository |
+| 02 | PostgreSQL connection and environment configuration |
+| 03 | Custom user, donor and beneficiary models |
+| 04 | Wishlist, wishlist item, donation and comment models |
+| 05 | Django Admin configuration for all seven models |
+| 06 | Django REST Framework, JWT authentication settings and CORS |
+| 07 | OpenAPI schema, Swagger UI and ReDoc |
+| 08 | Donor registration |
+| 09 | Beneficiary registration and shared registration validation |
+| 10 | Email login, profile identifiers and access token renewal |
 
-- React
-- JavaScript
-- Vite
+</details>
 
-## Project Structure
+## Project structure
 
-- `backend/` — REST API and database management.
-- `frontend/` — Web application and user interface.
+| Location | Contents |
+| --- | --- |
+| [backend/](backend/) | Django project, `manage.py`, Python dependencies and environment template |
+| [backend/backend/](backend/backend/) | Project settings, API settings, CORS, authentication and root URLs |
+| [backend/accounts/](backend/accounts/) | Users, donor and beneficiary profiles, registration and authentication |
+| [backend/donations/](backend/donations/) | Wishlists, items, donations, comments, migrations and admin configuration |
+| [frontend/](frontend/) | React application using JavaScript, Vite and npm |
 
-## Getting Started
-### Database Setup
+The backend uses Django REST Framework, PostgreSQL, Simple JWT, django-cors-headers and drf-spectacular. Pillow supports image fields. Install the versions recorded in [requirements.txt](backend/requirements.txt) and [package-lock.json](frontend/package-lock.json).
 
-This project uses PostgreSQL as its relational database.
+## Local setup
 
-Create a local PostgreSQL user and database:
+The commands below use macOS or Linux. Open the cloned repository in VS Code and start at the root, where `backend/` and `frontend/` are siblings.
+
+**Suggested local environment** — Python 3.12 or 3.13, PostgreSQL 16 with `psql`, Node.js 24 with npm, and Git. You can run the frontend independently by following [Frontend](#frontend).
+
+### 1. Install the backend dependencies
+
+```bash
+cd backend
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip check
+```
+
+In VS Code, use **Python: Select Interpreter** and select `backend/venv/bin/python`. Keep this terminal in the directory containing `manage.py` for the rest of the backend setup.
+
+### 2. Create a local PostgreSQL database
+
+Start PostgreSQL. If you already have a development database and role for this checkout, reuse them and continue to step 3. Otherwise, connect as a PostgreSQL administrator. Replace `postgres` with your local administrator role if needed.
+
+```bash
+psql -h localhost -p 5432 -U postgres -d postgres
+```
+
+At the `psql` prompt, enter the following commands one at a time. The password prompt sets the password for the application role.
 
 ```sql
 CREATE ROLE forgood_user WITH LOGIN;
-```
-
-Set the user password using psql:
-
-```text
 \password forgood_user
-```
-
-Create the database:
-
-```sql
 CREATE DATABASE forgood_group OWNER forgood_user;
+\q
 ```
 
-Configure the following environment variables in the
-backend `.env` file:
+### 3. Configure the environment
+
+For a new checkout, copy [the environment template](backend/.env.example). The `-n` option preserves an existing `.env`.
+
+```bash
+cp -n .env.example .env
+```
+
+Generate two independent keys once for your local environment. Copy the output into the matching entries in `backend/.env`. Keep any existing keys you already use.
+
+```bash
+python -c 'import secrets; print("SECRET_KEY=" + secrets.token_urlsafe(50))'
+python -c 'import secrets; print("JWT_SIGNING_KEY=" + secrets.token_urlsafe(48))'
+```
+
+Your local file should contain all seven entries. Replace the three placeholders with your own values.
 
 ```dotenv
+SECRET_KEY=<generated-django-key>
+JWT_SIGNING_KEY=<generated-jwt-key>
 DB_NAME=forgood_group
 DB_USER=forgood_user
-DB_PASSWORD=your_password
+DB_PASSWORD=<local-postgresql-password>
 DB_HOST=localhost
 DB_PORT=5432
 ```
 
-Keep your database credentials private and never commit
-the `.env` file to version control.
+Keep the real values in `backend/.env`. The shared `.env.example` should contain blank entries for secrets. Changing the JWT signing key invalidates tokens issued with the old key.
 
-### Backend Setup
+### 4. Apply migrations and create an administrator
 
-Navigate to the backend directory:
+The project uses `accounts.User` as its custom user model. Apply the committed migrations to the development database configured above.
+
+```bash
+python manage.py check
+python manage.py migrate
+python manage.py showmigrations accounts donations
+```
+
+Look for `[X]` beside `accounts.0001_initial`, `donations.0001_initial` and `donations.0002_donation_received_picture`.
+
+To use Django Admin, create a local superuser. This step is optional for API development.
+
+```bash
+python manage.py createsuperuser
+```
+
+Enter a lowercase email address, username, first and last names, phone, address, `admin` for the role, and a local password. Sign in to [Django Admin](http://127.0.0.1:8000/admin/) with the email address and password after starting the server. The superuser command grants administrative permissions. The application role alone does not grant staff access.
+
+## Run the project
+
+### Backend
+
+In a new terminal at the repository root, run the following commands. If you just completed setup, your environment is already active and you only need the last line.
 
 ```bash
 cd backend
-```
-
-Create and activate a virtual environment:
-
-```bash
-python3 -m venv venv
 source venv/bin/activate
-```
-
-Install dependencies:
-
-```bash
-pip install -r requirements.txt
-```
-
-Create a local environment file:
-
-```bash
-cp .env.example .env
-```
-
-Set a unique SECRET_KEY in the .env file.
-
-Run the development server:
-
-```bash
 python manage.py runserver
 ```
 
-### Database Migrations
+| Local service | URL |
+| --- | --- |
+| Django Admin | [Manage records](http://127.0.0.1:8000/admin/) |
+| Swagger UI | [Try API requests](http://127.0.0.1:8000/api/docs/) |
+| ReDoc | [Read the API documentation](http://127.0.0.1:8000/api/redoc/) |
+| OpenAPI 3 schema | [YAML](http://127.0.0.1:8000/api/schema/) · [JSON](http://127.0.0.1:8000/api/schema/?format=json) |
 
-After configuring the PostgreSQL connection, apply
-the database migrations:
+With `DEBUG=True`, Django serves Swagger UI, ReDoc and the schema without a login. These three routes are disabled when `DEBUG=False`. The API routes remain registered. The Swagger UI and ReDoc scripts are served locally by drf-spectacular-sidecar.
 
-⁠ bash
-python manage.py migrate
- ⁠
+### Frontend
 
-### Accounts Module
-
-The accounts module manages user information and
-role-specific profiles.
-
-It includes three models:
-
-•⁠  ⁠*User:* Custom user model that extends Django's
-  AbstractUser and uses email for authentication.
-•⁠  ⁠*Beneficiary:* Stores beneficiary-specific information,
-  verification status and receiving statistics.
-•⁠  ⁠*Donor:* Stores donor-specific information, privacy
-  preferences and donation statistics.
-
-Both Beneficiary and Donor have a one-to-one
-relationship with the User model.
-
-### Donations Module
-
-The donations module manages beneficiary wishlists,
-requested items, donations, delivery tracking and
-communication between donors and beneficiaries.
-
-The module includes four models:
-
-•⁠  ⁠*Wishlist:* Represents a collection of items requested
-  by a beneficiary.
-
-•⁠  ⁠*WishlistItem:* Represents an individual requested item,
-  including its description, estimated value, product link,
-  image and availability status.
-
-•⁠  ⁠*Donation:* Represents a donation made by a donor,
-  including its value, delivery information and
-  confirmation of receipt.
-
-•⁠  ⁠*Comment:* Represents messages and thank-you notes
-  associated with a donation.
-
-#### Wishlist Status
-
-•⁠  ⁠Active
-•⁠  ⁠Completed
-•⁠  ⁠Inactive
-
-#### Wishlist Item Status
-
-•⁠  ⁠Available
-•⁠  ⁠Reserved
-•⁠  ⁠Donated
-•⁠  ⁠Delivered
-
-#### Donation Status
-
-•⁠  ⁠Pending
-•⁠  ⁠Purchased
-•⁠  ⁠Shipped
-•⁠  ⁠Delivered
-•⁠  ⁠Cancelled
-
-#### Database Relationships
-
-•⁠  ⁠A beneficiary can create multiple wishlists.
-•⁠  ⁠A wishlist can contain multiple items.
-•⁠  ⁠A donor can make multiple donations.
-•⁠  ⁠Each donation is associated with a wishlist item.
-•⁠  ⁠A donation can have multiple comments.
-•⁠  ⁠Each comment is associated with a user.
-
-### Frontend Setup
-
-Navigate to the frontend directory:
+Open a second terminal at the repository root. Install dependencies on the first run and whenever the lockfile changes.
 
 ```bash
 cd frontend
-```
-
-Install dependencies:
-
-```bash
 npm ci
-```
-
-Run the development server:
-
-```bash
 npm run dev
 ```
 
-## Project Status
+Open the **Local** address printed by Vite, usually [http://localhost:5173](http://localhost:5173). Run `npm run lint` and `npm run build` from `frontend/` to check the code and build the application.
 
-Under development.
+For browser requests under `/api/`, the backend allows `http://localhost:5173` and `http://127.0.0.1:5173`. If Vite chooses a different port, free port 5173 or update `CORS_ALLOWED_ORIGINS` in [api_settings.py](backend/backend/api_settings.py). For protected requests, send bearer tokens without cross-origin cookies. On another computer, `localhost` points to that computer's own backend.
 
-### Django Admin
+Use **Ctrl+C** in each terminal to stop the servers. Run `deactivate` in the backend terminal to leave the virtual environment.
 
-The ForGood backend provides an administrative interface
-through Django Admin.
+## API reference
 
-Administrators can manage the following models:
+The local API base URL is `http://127.0.0.1:8000/api/`. Send JSON with `Content-Type: application/json`. The paths below include the `/api/` prefix and the trailing slash. All four operations accept requests without an Authorization header.
 
-#### Accounts
+| Method | Path | Success | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/accounts/register/donor/` | 201 | Create a user and donor profile |
+| POST | `/api/accounts/register/beneficiary/` | 201 | Create a user and pending beneficiary profile |
+| POST | `/api/accounts/login/` | 200 | Return a token pair and account details |
+| POST | `/api/accounts/token/refresh/` | 200 | Issue a new access token |
 
-•⁠  ⁠Users
-•⁠  ⁠Beneficiaries
-•⁠  ⁠Donors
+**First request** — Open [Swagger UI](http://127.0.0.1:8000/api/docs/), expand **Accounts → Register a donor**, select **Try it out**, and click **Execute**. After a 201 response, open **Authentication → Log in with email and password** and use the same credentials. Copy the `refresh` value from the actual server response into **Refresh an access token**.
 
-#### Donations
+### Registration
 
-•⁠  ⁠Wishlists
-•⁠  ⁠Wishlist Items
-•⁠  ⁠Donations
-•⁠  ⁠Comments
+Use only fictional data for local development. Both registration endpoints require the following six fields. The beneficiary endpoint also requires `driver_license`.
 
-The administrative interface includes search functionality,
-filters and customized list displays.
+| Field | Validation |
+| --- | --- |
+| `first_name`, `last_name` | Nonblank strings, up to 150 characters each |
+| `email` | Valid address up to 150 characters, stored in lowercase and also used as the username. Must be available across both roles. |
+| `password` | Write-only. Must pass the configured Django password validators. |
+| `phone` | Nonblank string, up to 20 characters |
+| `address` | Nonblank string, up to 255 characters |
+| `driver_license` | Beneficiaries only. Nonblank string, up to 100 characters. The API checks the field's length and presence. |
 
-#### Creating a Superuser
+#### Register a donor
 
-Navigate to the backend directory and activate the virtual
-environment.
+`POST /api/accounts/register/donor/`
 
-Run the following command:
+```json
+{
+  "first_name": "Jordan",
+  "last_name": "Miller",
+  "email": "jordan.miller@example.com",
+  "password": "DemoOnly!7BlueRiver",
+  "phone": "+12025550147",
+  "address": "123 Example Street, Seattle, WA"
+}
+```
 
-⁠ bash
-python manage.py createsuperuser
- ⁠
+**201 Created**
 
-Provide the required information and select ⁠ admin ⁠ as
-the user role.
+```json
+{"message": "Donor account created successfully."}
+```
 
-#### Accessing the Admin Panel
+#### Register a beneficiary
 
-Start the development server:
+`POST /api/accounts/register/beneficiary/`
 
-⁠ bash
-python manage.py runserver
- ⁠
+```json
+{
+  "first_name": "Emma",
+  "last_name": "Wilson",
+  "email": "emma.wilson@example.com",
+  "password": "DemoOnly!8GreenLake",
+  "phone": "+12025550148",
+  "address": "456 Example Avenue, Seattle, WA",
+  "driver_license": "DEMO-000123"
+}
+```
 
-Open the following URL:
+**201 Created**
 
-http://127.0.0.1:8000/admin/
+```json
+{"message": "Beneficiary account created successfully."}
+```
 
-Log in using the superuser email and password.
+Each endpoint assigns the role and saves the user and linked profile in one transaction. New users have `is_verified=false`. A beneficiary profile starts with `verified_status="pending"`. Registration returns a message only. Email verification and document approval have no public API endpoints yet.
 
-Each developer should create their own local superuser.
-Credentials must never be committed to version control.
+A **400 Bad Request** groups validation errors by field. For example, repeating a registration with the same email returns the following response.
+
+```json
+{"email": ["This email address is unavailable."]}
+```
+
+### Login
+
+`POST /api/accounts/login/`
+
+Use an existing active account. The example matches the donor above.
+
+```json
+{
+  "email": "jordan.miller@example.com",
+  "password": "DemoOnly!7BlueRiver"
+}
+```
+
+**200 OK** — IDs are illustrative. The server generates actual token strings.
+
+```json
+{
+  "message": "Login successful.",
+  "access": "<access-token>",
+  "refresh": "<refresh-token>",
+  "user": {
+    "user_id": 12,
+    "first_name": "Jordan",
+    "last_name": "Miller",
+    "email": "jordan.miller@example.com",
+    "phone": "+12025550147",
+    "address": "123 Example Street, Seattle, WA",
+    "role": "donor",
+    "is_verified": false,
+    "donor_id": 5,
+    "beneficiary_id": null
+  }
+}
+```
+
+Use `user.role` to choose the frontend interface. The backend enforces access permissions. Profile IDs are nullable and can differ from `user_id`. A beneficiary normally has a `beneficiary_id` and a null `donor_id`. Active users can sign in while email verification or profile approval is pending.
+
+Invalid credentials and inactive accounts return **400** with `{"error":"Invalid email or password."}`. Missing fields return field-specific errors.
+
+### Token renewal
+
+`POST /api/accounts/token/refresh/`
+
+Send the raw refresh token from the login response. Omit the `Bearer` prefix in the JSON body.
+
+```json
+{"refresh": "<refresh-token-from-login>"}
+```
+
+**200 OK**
+
+```json
+{"access": "<new-access-token>"}
+```
+
+| Token | Lifetime | How to use it |
+| --- | --- | --- |
+| Access | 60 minutes | Send `Authorization: Bearer <access-token>` on protected requests. |
+| Refresh | 7 days | Submit it to the renewal endpoint and keep it until it expires. Only the access token is replaced. |
+
+If an access token expires, refresh it and retry the original protected request at most once. Exclude login and refresh from that retry logic. A **400** on renewal indicates a missing or malformed input field. A **401** indicates an invalid token or an unavailable account. Clear the local session and prompt for login again after a 401 on renewal.
+
+## Data model
+
+Django Admin supports search, filters and record management across the seven project models. The diagram shows database relationships. A wishlist item can have multiple donation records in its history.
+
+```mermaid
+erDiagram
+    User ||--o| Donor : "has"
+    User ||--o| Beneficiary : "has"
+    Beneficiary ||--o{ Wishlist : "owns"
+    Wishlist ||--o{ WishlistItem : "contains"
+    WishlistItem ||--o{ Donation : "receives"
+    Donor ||--o{ Donation : "makes"
+    Donation ||--o{ Comment : "has"
+    User ||--o{ Comment : "writes"
+```
+
+| Model | Stored information |
+| --- | --- |
+| `User` | Email login, account role, contact information and email verification flag |
+| `Donor` | Profile, privacy preferences, donation totals and impact score |
+| `Beneficiary` | Profile, driver’s license, approval status and received totals |
+| `Wishlist` | Category, description and status (`active`, `completed`, `inactive`) |
+| `WishlistItem` | Product URL, picture, estimated value and status (`available`, `reserved`, `donated`, `delivered`) |
+| `Donation` | Donor, item, value, tracking details, receipt image and status (`pending`, `purchased`, `shipped`, `delivered`, `cancelled`) |
+| `Comment` | Author, donation, text and type (`donor_comment`, `beneficiary_comment`, `thank_you`) |
+
+## Manual verification
+
+1. Register a donor and a beneficiary using different email addresses. Expect **201** for each.
+2. Try registering a beneficiary with the donor's email. Expect **400** and an `email` error. With a fresh address, omit `driver_license` to check the required field.
+3. Open Django Admin and verify that each user has the correct linked profile. Confirm the beneficiary is pending.
+4. Log in with each account and compare `role`, `donor_id` and `beneficiary_id`. Try an incorrect password and expect **400**.
+5. Refresh a valid token pair. Sending the access token in the `refresh` field should return **401**.
+
+To validate the OpenAPI schema and optionally export a copy for frontend development, run these commands from `backend/` with the virtual environment active.
+
+```bash
+python manage.py spectacular --validate --fail-on-warn
+python manage.py spectacular --validate --file ../forgood-openapi.yaml
+```
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Django reports a missing environment variable | Confirm that `backend/.env` has all seven entries and both keys are filled in. |
+| PostgreSQL refuses the connection | Check the server, host, port, database name and role. Use `python manage.py dbshell` followed by `\conninfo` to inspect a working connection. |
+| A database table is missing | Check `python manage.py showmigrations` and run `python manage.py migrate` against the intended local database. |
+| Swagger returns 404 | Check the trailing slash and local `DEBUG` setting. The documentation routes are development-only. |
+| The browser displays 405 on a registration URL | The address bar sends GET. Submit POST through Swagger UI. |
+| The browser blocks a frontend request | Check the exact Vite origin, including its port, and the `/api/` prefix. |
+
+Keep local secrets, real credentials, JWTs, personal data, database dumps, uploaded media, virtual environments, `node_modules/` and build output out of Git. Commit the migrations, dependency files and sanitized environment template so another developer can reproduce the environment.
